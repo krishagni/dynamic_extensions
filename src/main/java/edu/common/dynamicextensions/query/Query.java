@@ -17,6 +17,9 @@ import edu.common.dynamicextensions.nutility.LogUtil;
 import edu.common.dynamicextensions.query.ast.ConcatNode;
 import edu.common.dynamicextensions.query.ast.ExpressionNode;
 import edu.common.dynamicextensions.query.ast.FieldNode;
+import edu.common.dynamicextensions.query.ast.FilterExpressionNode;
+import edu.common.dynamicextensions.query.ast.FilterNode;
+import edu.common.dynamicextensions.query.ast.FilterNodeMarker;
 import edu.common.dynamicextensions.query.ast.QueryExpressionNode;
 
 public class Query {
@@ -237,6 +240,29 @@ public class Query {
 		return hasLimit() ? queryExpr.getLimitExpr().getNumRecords() : 0;
 	}
 
+	public int replaceContainsWithStartsWith() {
+		return replaceContainsWithStartsWith(queryExpr.getFilterExpr());
+	}
+
+	public QueryRiskAssessmentResult assessDataRisk() {
+		return assessDataRisk(0, 0, dataSource);
+	}
+
+	public QueryRiskAssessmentResult assessDataRisk(int start, int numRows, DataSource dataSource) {
+		boolean wideRows = isWideRowSupportEnabled();
+		ShallowWideRowGenerator wideRowGenerator = wideRows
+			? wideRowGeneratorFactory.create(queryJoinTree, queryExpr, wideRowMode)
+			: null;
+		try {
+			String sql = getDataSql(wideRows, start, numRows, wideRowGenerator);
+			return assessSqlRiskResult(sql, dataSource);
+		} finally {
+			if (wideRowGenerator != null) {
+				wideRowGenerator.cleanup();
+			}
+		}
+	}
+
     public long getCount() {
 		return getCount(dataSource);
 	}
@@ -353,12 +379,22 @@ public class Query {
     }
 
 	private String assessSqlRisk(String sql, DataSource dataSource) {
+		QueryRiskAssessmentResult result = assessSqlRiskResult(sql, dataSource);
+
+		if (result.status() == QueryRiskAssessmentResult.Status.REJECT) {
+			throw new QueryRejectedException(this, aql, result.sql(), result.explainPlan(), result.reason());
+		}
+
+		return result.sql();
+	}
+
+	private QueryRiskAssessmentResult assessSqlRiskResult(String sql, DataSource dataSource) {
 		if (riskAssessmentConfig == null || !riskAssessmentConfig.isEnabled()) {
-			return sql;
+			return QueryRiskAssessmentResult.ok(sql);
 		}
 
 		QueryRiskAssessor riskAssessor = this.riskAssessor != null ? this.riskAssessor : new DefaultQueryRiskAssessor();
-		QueryRiskAssessmentResult result = riskAssessor.assess(
+		return riskAssessor.assess(
 			new QueryRiskAssessmentRequest()
 				.sql(sql)
 				.queryExpr(queryExpr)
@@ -366,12 +402,31 @@ public class Query {
 				.dataSource(dataSource)
 				.config(riskAssessmentConfig)
 		);
+	}
 
-		if (result.status() == QueryRiskAssessmentResult.Status.REJECT) {
-			throw new QueryRejectedException(aql, result.sql(), result.explainPlan(), result.reason());
+	private int replaceContainsWithStartsWith(FilterNodeMarker node) {
+		if (node instanceof FilterNode filter) {
+			int replacements = 0;
+			if (filter.getRelOp() == FilterNode.RelationalOp.CONTAINS) {
+				filter.setRelOp(FilterNode.RelationalOp.STARTS_WITH);
+				replacements = 1;
+			}
+
+			if (filter.getSubQuery() != null) {
+				replacements += replaceContainsWithStartsWith(filter.getSubQuery().getFilterExpr());
+			}
+
+			return replacements;
+		} else if (node instanceof FilterExpressionNode expression) {
+			int replacements = 0;
+			for (FilterNodeMarker operand : expression.getOperands()) {
+				replacements += replaceContainsWithStartsWith(operand);
+			}
+
+			return replacements;
 		}
 
-		return result.sql();
+		return 0;
 	}
 
     private QueryResultData getWideRowData(ResultSet rs, ShallowWideRowGenerator wideRowGenerator) {
