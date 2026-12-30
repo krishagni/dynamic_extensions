@@ -6,6 +6,7 @@ import edu.common.dynamicextensions.domain.nui.Control;
 import edu.common.dynamicextensions.domain.nui.NumberField;
 import edu.common.dynamicextensions.domain.nui.StringTextField;
 import edu.common.dynamicextensions.query.ast.ConcatNode;
+import edu.common.dynamicextensions.query.ast.DateFormatFuncNode;
 import edu.common.dynamicextensions.query.ast.ExpressionNode;
 import edu.common.dynamicextensions.query.ast.FieldNode;
 
@@ -143,10 +144,13 @@ public class ResultColumn implements Serializable {
 	private boolean isSimpleExpr(ExpressionNode expr) {
 		if (expr instanceof FieldNode) {
 			return true;
-		} else if (expr instanceof ConcatNode) {
-			ExpressionNode field = ((ConcatNode) expr).getArgs().stream()
-				.filter(arg -> isSimpleExpr(arg))
-				.findFirst().orElse(null);
+		} else if (expr instanceof DateFormatFuncNode dateFormat) {
+			return isSimpleExpr(dateFormat.getDateExpr());
+		} else if (expr instanceof ConcatNode concatNode) {
+			ExpressionNode field = concatNode.getArgs().stream()
+				.filter(this::isSimpleExpr)
+				.findFirst()
+				.orElse(null);
 			return field != null;
 		} else {
 			return false;
