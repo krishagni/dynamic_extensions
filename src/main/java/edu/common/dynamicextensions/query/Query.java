@@ -14,9 +14,7 @@ import javax.sql.DataSource;
 import edu.common.dynamicextensions.ndao.JdbcDao;
 import edu.common.dynamicextensions.ndao.JdbcDaoFactory;
 import edu.common.dynamicextensions.nutility.LogUtil;
-import edu.common.dynamicextensions.query.ast.ConcatNode;
 import edu.common.dynamicextensions.query.ast.ExpressionNode;
-import edu.common.dynamicextensions.query.ast.FieldNode;
 import edu.common.dynamicextensions.query.ast.FilterExpressionNode;
 import edu.common.dynamicextensions.query.ast.FilterNode;
 import edu.common.dynamicextensions.query.ast.FilterNodeMarker;
@@ -203,19 +201,15 @@ public class Query {
         return queryExpr.getSelectList().hasAggregateExpr();
     }
 
-    public boolean isPhiResult(boolean onlyFields) {
+    public boolean isPhiResult(boolean onlyDirectOrWrappedPhiFields) {
         if (queryExpr == null || queryExpr.getSelectList() == null) {
             return false;
         }
 
         for (ExpressionNode element : queryExpr.getSelectList().getElements()) {
-            if (!element.isPhi()) {
-                continue;
+            if (onlyDirectOrWrappedPhiFields ? ExpressionNode.hasPhiField(element) : element.isPhi()) {
+                return true;
             }
-
-            if (!onlyFields || element instanceof FieldNode || (element instanceof ConcatNode && ((ConcatNode) element).hasPhiField())) {
-				return true;
-			}
         }
 
         return false;

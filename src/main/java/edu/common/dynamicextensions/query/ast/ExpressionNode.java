@@ -97,4 +97,20 @@ public abstract class ExpressionNode implements Node, Serializable {
 	public boolean isDateInterval() {
 		return getType() == DataType.DATE_INTERVAL;
 	}
+
+	public static boolean hasPhiField(ExpressionNode expression) {
+		if (expression instanceof FieldNode) {
+			return expression.isPhi();
+		}
+
+		if (expression instanceof DateFormatFuncNode dateFormat) {
+			return hasPhiField(dateFormat.getDateExpr());
+		}
+
+		if (expression instanceof ConcatNode concat) {
+			return concat.getArgs().stream().anyMatch(ExpressionNode::hasPhiField);
+		}
+
+		return false;
+	}
 }
